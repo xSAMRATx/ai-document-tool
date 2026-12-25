@@ -36,7 +36,7 @@ function AuthScreen({ onAuth }: { onAuth: (user: User, token: string) => void })
         </p>
         <ul className="mt-6 space-y-2 text-sm font-medium">
           <li>✓ Extractive summary + keyword Q&amp;A, fully local logic</li>
-          <li>✓ Library with tags, full-text search and chunk search</li>
+          <li>✓ Library with tags, full-text search, chunk search and ask-across-library</li>
           <li>✓ Export summary as Markdown · usage statistics</li>
         </ul>
       </div>
@@ -104,6 +104,7 @@ function UploadCard({ maxUploadKb, onUploaded }: { maxUploadKb: number; onUpload
 function DocumentDetail({ docId, onChanged, onLibraryChanged, onDeleted }: { docId: number; onChanged: () => void; onLibraryChanged: () => void; onDeleted: () => void }) {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [chunks, setChunks] = useState<Chunk[]>([]);
+  const [chunksTotal, setChunksTotal] = useState(0);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [provider, setProvider] = useState('local');
   const [question, setQuestion] = useState('');
@@ -116,7 +117,7 @@ function DocumentDetail({ docId, onChanged, onLibraryChanged, onDeleted }: { doc
 
   const load = useCallback(async () => {
     const { data } = await api.get(`/documents/${docId}`);
-    setDoc(data.data.document); setChunks(data.data.chunks); setQuestions(data.data.questions);
+    setDoc(data.data.document); setChunks(data.data.chunks); setChunksTotal(data.data.chunks_total ?? data.data.chunks.length); setQuestions(data.data.questions);
     setProvider(data.data.provider);
     setTitle(data.data.document.title);
     setTags((data.data.document.tags ?? []).map((t: Tag) => t.name).join(', '));
@@ -206,7 +207,7 @@ function DocumentDetail({ docId, onChanged, onLibraryChanged, onDeleted }: { doc
               <p className="mt-2 text-xs text-zinc-500">Provider: {providerLabel(q.provider)}</p>
               {(q.citations ?? []).map((c) => (
                 <blockquote key={c.chunk_id} className="mt-2 border-l-4 border-brand-500 pl-3 text-sm text-zinc-600 dark:text-zinc-400">
-                  <strong>Chunk {c.position}:</strong> {c.excerpt}…
+                  <strong>{c.document_title ? `${c.document_title} · ` : ''}Chunk {c.position}:</strong> {c.excerpt}…
                 </blockquote>
               ))}
             </article>
@@ -231,13 +232,58 @@ function DocumentDetail({ docId, onChanged, onLibraryChanged, onDeleted }: { doc
           </div>
         )}
         <details className="mt-5">
-          <summary className="cursor-pointer font-semibold">All {chunks.length} chunks</summary>
+          <summary className="cursor-pointer font-semibold">{chunks.length < chunksTotal ? `First ${chunks.length} of ${chunksTotal} chunks (search above for the rest)` : `All ${chunks.length} chunks`}</summary>
           <div className="mt-3 space-y-3">
             {chunks.map((c) => <article key={c.id} className="rounded-xl bg-zinc-50 p-4 text-sm dark:bg-zinc-800/60"><strong>Chunk {c.position}</strong> · {c.word_count} words<p className="mt-1">{c.content}</p></article>)}
           </div>
         </details>
       </Card>
     </div>
+  );
+}
+
+function LibraryAsk({ onSelectDocument, onChanged }: { onSelectDocument: (id: number) => void; onChanged: () => void }) {
+  const [question, setQuestion] = useState('');
+  const [history, setHistory] = useState<Question[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api.get('/ask').then(({ data }) => setHistory(data.data)).catch(() => undefined);
+  }, []);
+  async function ask(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      const { data } = await api.post('/ask', { question });
+      setHistory([data.data, ...history]); setQuestion(''); onChanged();
+    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  }
+  return (
+    <Card>
+      <h2 className="text-lg font-bold">Ask your whole library</h2>
+      <p className="mt-1 text-sm text-zinc-500">Searches every document you own and cites the source document for each excerpt.</p>
+      <form className="mt-3 flex gap-2" onSubmit={ask}>
+        <Input aria-label="Question across all your documents" minLength={3} placeholder="e.g. What do my notes say about queues?" value={question} onChange={(e) => setQuestion(e.target.value)} required />
+        <Button disabled={busy}>{busy ? 'Searching…' : 'Ask library'}</Button>
+      </form>
+      {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{error}</p>}
+      <div className="mt-4 space-y-4">
+        {history.map((q) => (
+          <article key={q.id} className="rounded-xl bg-zinc-50 p-4 dark:bg-zinc-800/60">
+            <p className="font-semibold">Q: {q.question}</p>
+            <p className="mt-1 leading-relaxed">{q.answer}</p>
+            <p className="mt-2 text-xs text-zinc-500">Provider: {providerLabel(q.provider)}</p>
+            {(q.citations ?? []).map((c) => (
+              <blockquote key={c.chunk_id} className="mt-2 border-l-4 border-brand-500 pl-3 text-sm text-zinc-600 dark:text-zinc-400">
+                {c.document_id
+                  ? <button type="button" className="font-semibold text-brand-700 underline dark:text-brand-100" onClick={() => onSelectDocument(c.document_id!)}>{c.document_title ?? 'Document'} · Chunk {c.position}</button>
+                  : <strong>Chunk {c.position}</strong>}
+                : {c.excerpt}…
+              </blockquote>
+            ))}
+          </article>
+        ))}
+      </div>
+    </Card>
   );
 }
 
@@ -360,7 +406,8 @@ function App() {
             </div>
           </Card>
         </div>
-        <div>
+        <div className="space-y-5">
+          <LibraryAsk onSelectDocument={setSelected} onChanged={() => void refreshStats()} />
           {selected
             ? <DocumentDetail key={selected} docId={selected} onChanged={() => void refreshStats()} onLibraryChanged={() => { void refreshStats(); void loadLibrary(1, false); }} onDeleted={() => { setSelected(null); void refreshStats(); void loadLibrary(1, false); }} />
             : <Card><h2 className="text-xl font-bold">Pick a document</h2><p className="mt-2 text-zinc-600 dark:text-zinc-400">Choose a document from the library to summarize it, ask questions with citations, search its chunks and export the summary.</p></Card>}

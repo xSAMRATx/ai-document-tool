@@ -2,6 +2,9 @@
 namespace App\Services;
 use App\Enums\AiProvider;
 use App\Models\Document;
+use App\Models\DocumentChunk;
+use App\Models\User;
+use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
@@ -53,11 +56,50 @@ class AiService
     /** @return array{answer:string,provider:AiProvider,citations:array} */
     public function answer(Document $document, string $question): array
     {
-        $local = $this->local->answer($document, $question);
+        $document->chunks->each(fn ($chunk) => $chunk->setRelation('document', $document));
+
+        return $this->withRemote($this->local->answer($document, $question), $question);
+    }
+
+    /**
+     * Ask across every document the user owns. The database pre-filters to
+     * chunks containing a question term (owner-scoped, capped in config),
+     * so a big library is never loaded into memory to be scored.
+     *
+     * @return array{answer:string,provider:AiProvider,citations:array}
+     */
+    public function answerLibrary(User $user, string $question): array
+    {
+        $terms = $this->local->questionTerms($question);
+        $empty = 'I could not find anything about that in your library. Try different keywords from your documents.';
+        if ($terms === []) {
+            return [...$this->local->answerFromChunks([], $question, $empty), 'provider' => AiProvider::Local];
+        }
+        $chunks = DocumentChunk::with('document:id,title')
+            ->whereHas('document', fn ($q) => $q->where('user_id', $user->id))
+            ->where(function ($q) use ($terms) {
+                foreach ($terms as $term) {
+                    $pattern = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], Str::lower($term)).'%';
+                    $q->orWhereRaw("lower(content) like ? escape '!'", [$pattern]);
+                }
+            })
+            ->orderBy('document_id')->orderBy('position')
+            ->limit(max(1, (int) config('ai.library_ask_candidates')))
+            ->get();
+
+        return $this->withRemote($this->local->answerFromChunks($chunks, $question, $empty), $question);
+    }
+
+    /** Local citations first; a configured remote model only rephrases them. */
+    private function withRemote(array $local, string $question): array
+    {
         if ($local['citations'] === []) return [...$local, 'provider' => AiProvider::Local];
-        $context = implode("\n\n", array_map(fn ($c) => '[Chunk ' . $c['position'] . '] ' . $c['excerpt'], $local['citations']));
+        $context = implode("\n\n", array_map(
+            fn ($c) => '['.($c['document_title'] ?? 'Document').' · Chunk '.$c['position'].'] '.$c['excerpt'],
+            $local['citations']
+        ));
         $remote = $this->chat(
-            'Answer the question using only the document excerpts. If the excerpts do not contain the answer, say so. Cite chunk numbers like [Chunk 2].',
+            'Answer the question using only the document excerpts. If the excerpts do not contain the answer, say so. Cite sources like [Title · Chunk 2].',
             "Excerpts:\n{$context}\n\nQuestion: {$question}"
         );
         if ($remote !== null) return ['answer' => $remote, 'provider' => AiProvider::OpenAiCompatible, 'citations' => $local['citations']];
