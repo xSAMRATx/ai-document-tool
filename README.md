@@ -1,6 +1,6 @@
 # DocMind — AI Document Tool
 
-Upload **PDF, DOCX or TXT**, and DocMind extracts the text, splits it into searchable
+Upload **PDF, DOCX, TXT or MD**, and DocMind extracts the text, splits it into searchable
 chunks, summarizes it and answers questions with chunk citations.
 
 **No paid AI key is required.** The default provider is a local engine:
@@ -19,10 +19,12 @@ Built by MD. ABDUL AZIZ SAMRAT — Software Engineer · Laravel Backend & Vue/Re
 
 ## Features
 
-- Auth (register / login / logout), documents private to their owner
-- Upload PDF / DOCX / TXT (drag & drop, max 10 MB configurable), dependency-free text extraction
-- Chunking (~1000 chars, sentence-aware), keyword extraction, full-text + chunk search
-- Library with tags and tag filtering
+- Auth (register / login / logout, throttled), documents private to their owner on every endpoint
+- Upload PDF / DOCX / TXT / MD (drag & drop, max size configurable via `DOCMIND_MAX_UPLOAD_KB`),
+  dependency-free text extraction; the real MIME type decides the type, decompressed
+  DOCX/PDF content is size-capped against zip-bombs
+- Chunking (~1000 chars, sentence-aware), keyword extraction, case-insensitive full-text + chunk search
+- Library with tags, tag filtering and load-more pagination; edit title/tags, download the original file
 - Summarize (local extractive or optional remote), export summary as Markdown
 - Ask questions — answers grounded in chunks with citations, history saved
 - Usage statistics dashboard (uploads, summaries, questions, searches, exports)
@@ -56,14 +58,17 @@ AI_MODEL=gpt-4o-mini
 ```
 
 Works with any OpenAI-compatible `/chat/completions` endpoint. Never commit a real key.
-If the key is missing, expired or the endpoint fails, DocMind silently uses the local engine.
+`AI_BASE_URL` must be `https` so the key never travels in plain text (plain `http` is only
+allowed for localhost, e.g. a local Ollama server). If the key is missing, expired or the
+endpoint fails, DocMind silently uses the local engine.
 
 ## Tests
 
 ```bash
-php artisan test     # 8 feature tests: auth, TXT/DOCX/PDF extraction, chunking,
-                     # local summary/Q&A + citations, search, export, usage,
-                     # owner isolation, remote-provider fallback
+php artisan test     # 19 feature tests: auth + throttling, TXT/DOCX/PDF extraction,
+                     # chunking, local summary/Q&A + citations, search, export, usage,
+                     # owner isolation on every endpoint, remote-provider fallback,
+                     # zip-bomb / MIME-spoof / wildcard-search / email-case regressions
 npm run typecheck
 npm run build
 ```
@@ -79,5 +84,6 @@ npm run build
 ## Known limits
 
 - Scanned/image PDFs need OCR — DocMind reports "no readable text" instead of guessing.
+- A DOCX body or PDF stream that decompresses past 20 MB is rejected as unsafe to process.
 - Local Q&A is keyword retrieval: great for "what does it say about X", not a reasoning model.
   The optional remote provider covers that case with the same citations.

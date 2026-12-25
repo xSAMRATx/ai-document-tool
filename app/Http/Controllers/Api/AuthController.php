@@ -1,27 +1,25 @@
 <?php
 namespace App\Http\Controllers\Api;
+use App\Http\Requests\RegisterRequest;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rules\Password;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 class AuthController extends ApiController
 {
- public function register(Request $request): JsonResponse
+ public function register(RegisterRequest $request): JsonResponse
  {
-  $data = $request->validate([
-   'name' => ['required','string','max:100'],
-   'email' => ['required','email','max:190','unique:users,email'],
-   'password' => ['required', Password::min(8)],
-  ]);
-  $user = User::create($data);
+  $user = User::create($request->validated());
   return $this->ok(['user' => $user, 'token' => $user->createToken('docmind')->plainTextToken], 'Account created', 201);
  }
  public function login(Request $request): JsonResponse
  {
-  $data = $request->validate(['email' => ['required','email'], 'password' => ['required','string']]);
-  $user = User::where('email', $data['email'])->first();
+  $data = $request->validate(['email' => ['required','email','max:190'], 'password' => ['required','string']]);
+  // Same normalization as registration (RegisterRequest), so letter case
+  // never locks a user out.
+  $user = User::where('email', Str::lower(trim($data['email'])))->first();
   if (!$user || !Hash::check($data['password'], $user->password)) {
    throw ValidationException::withMessages(['email' => 'These credentials do not match our records.']);
   }
