@@ -15,12 +15,14 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/dashboard', [DocumentController::class, 'dashboard']);
     Route::get('/tags', [DocumentController::class, 'tags']);
     Route::get('/documents', [DocumentController::class, 'index']);
+    Route::get('/ask', [DocumentController::class, 'libraryQuestions']);
     // Uploads and provider calls are the expensive routes (extraction CPU,
     // and a remote provider key's quota when one is configured).
     Route::middleware('throttle:30,1')->group(function () {
         Route::post('/documents', [DocumentController::class, 'store']);
         Route::post('/documents/{document}/summarize', [DocumentController::class, 'summarize']);
         Route::post('/documents/{document}/ask', [DocumentController::class, 'ask']);
+        Route::post('/ask', [DocumentController::class, 'askLibrary']);
     });
     Route::get('/documents/{document}', [DocumentController::class, 'show']);
     Route::patch('/documents/{document}', [DocumentController::class, 'update']);

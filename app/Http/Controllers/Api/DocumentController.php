@@ -50,7 +50,7 @@ class DocumentController extends ApiController
   if ($tag = $data['tag'] ?? null) {
    $query->whereHas('tags', fn ($q) => $q->where('slug', $tag));
   }
-  return $this->ok(DocumentResource::collection($query->paginate(24))->response()->getData(true));
+  return $this->ok(DocumentResource::collection($query->paginate(max(1, (int) config('ai.documents_per_page'))))->response()->getData(true));
  }
 
  public function store(StoreDocumentRequest $request): JsonResponse
@@ -98,7 +98,10 @@ class DocumentController extends ApiController
   $this->own($request, $document);
   return $this->ok([
    'document' => new DocumentResource($document->load('tags')->loadCount('chunks')),
-   'chunks' => $document->chunks()->get(['id','position','content','word_count']),
+   // First page of chunks only: a huge document must not ship every chunk
+   // on open. Chunk search finds the rest.
+   'chunks' => $document->chunks()->limit(max(1, (int) config('ai.show_chunks_limit')))->get(['id','position','content','word_count']),
+   'chunks_total' => $document->chunks()->count(),
    'questions' => $document->questions()->limit(20)->get(),
    'provider' => $this->ai->provider()->value,
   ]);
@@ -149,6 +152,25 @@ class DocumentController extends ApiController
   ]);
   $this->usage($request, $document, UsageType::Ask, $result['provider']);
   return $this->ok($question, 'Answer ready');
+ }
+
+ public function askLibrary(Request $request): JsonResponse
+ {
+  $data = $request->validate(['question' => ['required','string','min:3','max:500']]);
+  $result = $this->ai->answerLibrary($request->user(), $data['question']);
+  // document_id null = library-wide question; citations name each source.
+  $question = DocumentQuestion::create([
+   'document_id' => null, 'user_id' => $request->user()->id, 'question' => $data['question'],
+   'answer' => $result['answer'], 'provider' => $result['provider']->value, 'citations' => $result['citations'],
+  ]);
+  $this->usage($request, null, UsageType::Ask, $result['provider']);
+  return $this->ok($question, 'Answer ready');
+ }
+
+ public function libraryQuestions(Request $request): JsonResponse
+ {
+  return $this->ok(DocumentQuestion::where('user_id', $request->user()->id)
+   ->whereNull('document_id')->latest()->limit(20)->get());
  }
 
  public function searchChunks(Request $request, Document $document): JsonResponse
@@ -226,10 +248,10 @@ class DocumentController extends ApiController
   $document->tags()->sync($ids);
  }
 
- private function usage(Request $request, Document $document, UsageType $type, AiProvider $provider, int $units = 1): void
+ private function usage(Request $request, ?Document $document, UsageType $type, AiProvider $provider, int $units = 1): void
  {
   UsageEvent::create([
-   'user_id' => $request->user()->id, 'document_id' => $document->id,
+   'user_id' => $request->user()->id, 'document_id' => $document?->id,
    'type' => $type, 'provider' => $provider->value, 'units' => $units,
   ]);
  }

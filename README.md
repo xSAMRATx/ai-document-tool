@@ -26,7 +26,7 @@ Built by MD. ABDUL AZIZ SAMRAT — Software Engineer · Laravel Backend & Vue/Re
 - Chunking (~1000 chars, sentence-aware), keyword extraction, case-insensitive full-text + chunk search
 - Library with tags, tag filtering and load-more pagination; edit title/tags, download the original file
 - Summarize (local extractive or optional remote), export summary as Markdown
-- Ask questions — answers grounded in chunks with citations, history saved
+- Ask questions — per document or across your whole library (`POST /api/ask`), answers grounded in chunks with source-document citations, history saved
 - Usage statistics dashboard (uploads, summaries, questions, searches, exports)
 - Dark mode, responsive Tailwind UI
 
@@ -65,7 +65,7 @@ endpoint fails, DocMind silently uses the local engine.
 ## Tests
 
 ```bash
-php artisan test     # 19 feature tests: auth + throttling, TXT/DOCX/PDF extraction,
+php artisan test     # 22 feature tests: auth + throttling, TXT/DOCX/PDF extraction,
                      # chunking, local summary/Q&A + citations, search, export, usage,
                      # owner isolation on every endpoint, remote-provider fallback,
                      # zip-bomb / MIME-spoof / wildcard-search / email-case regressions

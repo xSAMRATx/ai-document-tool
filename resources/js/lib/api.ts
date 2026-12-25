@@ -15,8 +15,8 @@ export interface Doc {
   keywords: string[]; chunks_count?: number; tags?: Tag[]; created_at: string;
 }
 export interface Chunk { id: number; position: number; content: string; word_count: number }
-export interface Citation { chunk_id: number; position: number; excerpt: string }
-export interface Question { id: number; question: string; answer: string; provider: string; citations: Citation[] | null; created_at: string }
+export interface Citation { chunk_id: number; document_id?: number | null; document_title?: string | null; position: number; excerpt: string }
+export interface Question { id: number; document_id?: number | null; question: string; answer: string; provider: string; citations: Citation[] | null; created_at: string }
 export interface Dashboard {
   documents: number; words: number; tags: number; questions: number;
   usage: Record<string, number>; provider: string; remote_configured: boolean; max_upload_kb: number;
