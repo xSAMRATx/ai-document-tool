@@ -1,3 +1,5 @@
 <?php
 namespace App\Enums;
-enum DocumentStatus: string { case Ready='ready'; case Failed='failed'; }
+// Only Ready exists: extraction runs before a document row is created, so a
+// failed upload is rejected with 422 and never stored.
+enum DocumentStatus: string { case Ready='ready'; }

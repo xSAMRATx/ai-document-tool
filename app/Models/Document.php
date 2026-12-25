@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-#[Fillable(['user_id','title','original_name','mime_type','extension','file_path','file_size','status','extracted_text','word_count','summary','summary_provider','keywords','error_message'])]
+#[Fillable(['user_id','title','original_name','mime_type','extension','file_path','file_size','status','extracted_text','word_count','summary','summary_provider','keywords'])]
 class Document extends Model
 {
  protected function casts(): array { return ['status'=>DocumentStatus::class,'keywords'=>'array','file_size'=>'integer','word_count'=>'integer']; }

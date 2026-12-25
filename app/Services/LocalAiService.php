@@ -81,7 +81,7 @@ class LocalAiService
     }
 
     /** @return string[] */
-    public function sentences(string $text): array
+    private function sentences(string $text): array
     {
         $flat = preg_replace('/\s+/', ' ', trim($text)) ?? '';
         $parts = preg_split('/(?<=[.!?])\s+(?=[A-Z0-9])/', $flat) ?: [];
@@ -89,7 +89,7 @@ class LocalAiService
     }
 
     /** @return string[] */
-    public function words(string $text): array
+    private function words(string $text): array
     {
         preg_match_all('/[\p{L}\p{N}][\p{L}\p{N}\-]*/u', mb_strtolower($text), $m);
         return $m[0];

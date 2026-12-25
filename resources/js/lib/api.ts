@@ -11,7 +11,7 @@ export interface User { id: number; name: string; email: string }
 export interface Tag { id: number; name: string; slug: string; documents_count?: number }
 export interface Doc {
   id: number; title: string; original_name: string; extension: string; file_size: number;
-  status: string; word_count: number; summary: string | null; summary_provider: string | null;
+  status: string; has_file: boolean; word_count: number; summary: string | null; summary_provider: string | null;
   keywords: string[]; chunks_count?: number; tags?: Tag[]; created_at: string;
 }
 export interface Chunk { id: number; position: number; content: string; word_count: number }
@@ -19,7 +19,7 @@ export interface Citation { chunk_id: number; position: number; excerpt: string 
 export interface Question { id: number; question: string; answer: string; provider: string; citations: Citation[] | null; created_at: string }
 export interface Dashboard {
   documents: number; words: number; tags: number; questions: number;
-  usage: Record<string, number>; provider: string; remote_configured: boolean; recent: Doc[];
+  usage: Record<string, number>; provider: string; remote_configured: boolean; max_upload_kb: number;
 }
 export function errorMessage(e: unknown): string {
   if (axios.isAxiosError(e)) {

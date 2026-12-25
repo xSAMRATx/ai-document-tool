@@ -1,19 +1,24 @@
 <?php
 namespace App\Services;
+use App\Enums\DocumentExtension;
 use Illuminate\Http\UploadedFile;
 use RuntimeException;
 use ZipArchive;
 
 class TextExtractor
 {
-    public function extract(UploadedFile|string $file, string $extension): string
+    // Decompressed-size cap: a small DOCX/PDF must not expand into gigabytes
+    // in memory (zip-bomb). 20 MB of XML/stream is far beyond a 10 MB upload's
+    // real document body.
+    private const MAX_DECOMPRESSED_BYTES = 20_000_000;
+
+    public function extract(UploadedFile $file, DocumentExtension $extension): string
     {
-        $path = $file instanceof UploadedFile ? $file->getRealPath() : $file;
-        $text = match (strtolower($extension)) {
-            'txt', 'md' => (string) file_get_contents($path),
-            'docx' => $this->fromDocx($path),
-            'pdf' => $this->fromPdf($path),
-            default => throw new RuntimeException('Only PDF, DOCX and TXT files are supported.'),
+        $path = $file->getRealPath();
+        $text = match ($extension) {
+            DocumentExtension::Txt => (string) file_get_contents($path),
+            DocumentExtension::Docx => $this->fromDocx($path),
+            DocumentExtension::Pdf => $this->fromPdf($path),
         };
         $text = $this->clean($text);
         if (mb_strlen(trim($text)) < 20) {
@@ -26,6 +31,15 @@ class TextExtractor
     {
         $zip = new ZipArchive();
         if ($zip->open($path) !== true) throw new RuntimeException('This DOCX file could not be opened.');
+        // Only word/document.xml is read, and its uncompressed size is checked
+        // before reading. No XML parser runs, so there is no XXE surface:
+        // tags are stripped as plain text below.
+        $stat = $zip->statName('word/document.xml');
+        if ($stat === false) { $zip->close(); throw new RuntimeException('This DOCX file has no document body.'); }
+        if ($stat['size'] > self::MAX_DECOMPRESSED_BYTES) {
+            $zip->close();
+            throw new RuntimeException('This DOCX file expands to too much text to process safely.');
+        }
         $xml = $zip->getFromName('word/document.xml');
         $zip->close();
         if ($xml === false) throw new RuntimeException('This DOCX file has no document body.');
@@ -41,8 +55,10 @@ class TextExtractor
         $parts = [];
         if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $raw, $streams)) {
             foreach ($streams[1] as $stream) {
-                $decoded = @gzuncompress($stream);
-                if ($decoded === false) $decoded = @gzinflate($stream);
+                // Capped inflate: an over-cap stream fails to decode and is
+                // skipped instead of exhausting memory.
+                $decoded = @gzuncompress($stream, self::MAX_DECOMPRESSED_BYTES);
+                if ($decoded === false) $decoded = @gzinflate($stream, self::MAX_DECOMPRESSED_BYTES);
                 $content = $decoded === false ? $stream : $decoded;
                 if (preg_match_all('/\((?:\\\\.|[^\\\\()])*\)\s*Tj/s', $content, $m)) {
                     foreach ($m[0] as $op) $parts[] = $this->pdfString($op);
@@ -78,6 +94,9 @@ class TextExtractor
 
     private function clean(string $text): string
     {
+        // Drop invalid UTF-8 bytes: PostgreSQL/MySQL reject them on insert,
+        // and they are never readable document text.
+        $text = mb_convert_encoding($text, 'UTF-8', 'UTF-8');
         $text = str_replace("\0", '', $text);
         $text = preg_replace("/[ \t]+/", ' ', $text) ?? $text;
         $text = preg_replace("/\n{3,}/", "\n\n", $text) ?? $text;
